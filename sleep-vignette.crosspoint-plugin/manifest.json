@@ -1,0 +1,10 @@
+{
+  "name": "sleep-vignette",
+  "title": "Sleep Vignette",
+  "description": "Adds a vignette effect (darkened or lightened edges) to sleep screen wallpapers.",
+  "author": "macfizz",
+  "version": "2.1.0",
+  "mount": "settings",
+  "files": ["manifest.json", "plugin.js", "README.md", "DETAILS.md"],
+  "compatibility": { "firmware_family": ["crosspoint"], "plugin_api_min": 1 }
+}
