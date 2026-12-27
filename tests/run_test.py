@@ -135,6 +135,89 @@ with sync_playwright() as p:
     pg.select_option("#plugin-sleep-vignette [data-k=shape]", "rect"); save(); wait_done()
     check(md5(SD + "/sleep/c.bmp") == a, "aller-retour de réglage : résultat identique (pas de cumul)")
 
+    # 4c. Textes : nom du fichier et texte libre
+    from PIL import Image, ImageChops
+    C = "#plugin-sleep-vignette "
+    def diff_box(ref, path=SD + "/sleep/c.bmp"):
+        return ImageChops.difference(Image.open(ref).convert("L"), Image.open(path).convert("L")).getbbox()
+    def corner(box):
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        return ("top" if cy < 396 else "bottom", "left" if cx < 264 else "right")
+    pg.fill(C + "[data-k=gradient]", "100"); save(); wait_done()
+    ref = OUT + "/no_text.bmp"; shutil.copy(SD + "/sleep/c.bmp", ref)
+    pg.check(C + "[data-k=name]")
+    for v in ("top", "bottom"):
+        for h in ("left", "right"):
+            pg.select_option(C + "[data-k=nameV]", v); pg.select_option(C + "[data-k=nameH]", h)
+            save(); wait_done()
+            box = diff_box(ref)
+            check(box and corner(box) == (v, h), f"nom du fichier en {v}/{h} : {box}")
+    pg.uncheck(C + "[data-k=name]"); pg.fill(C + "[data-k=text]", "Été à Séville <b>")
+    for v in ("top", "bottom"):
+        for h in ("left", "right"):
+            pg.select_option(C + "[data-k=textV]", v); pg.select_option(C + "[data-k=textH]", h)
+            save(); wait_done()
+            box = diff_box(ref)
+            check(box and corner(box) == (v, h), f"texte libre en {v}/{h} : {box}")
+    check(json.load(open(PDIR + "/config.json"))["text"] == "Été à Séville <b>", "config.json : texte enregistré tel quel")
+    # Couleurs : claires sur bord sombre, sombres sur bord clair
+    for tint, inks, vals in [("black", ["Blanc", "Gris clair"], (255, 170)), ("dark", ["Blanc", "Gris clair"], (255, 170)),
+                             ("mid", ["Blanc", "Noir"], (255, 0)), ("light", ["Noir", "Gris foncé"], (0, 85)),
+                             ("white", ["Noir", "Gris foncé"], (0, 85))]:
+        pg.select_option(C + "[data-k=tint]", tint)
+        check(pg.locator(C + "[data-k=ink] option").all_inner_texts() == inks, f"couleurs proposées sur {tint} : {inks}")
+        for ink, val in zip(("strong", "soft"), vals):
+            pg.select_option(C + "[data-k=ink]", ink); save(); wait_done()
+            shutil.copy(SD + "/sleep/c.bmp", f"{OUT}/text_{tint}_{ink}.bmp")
+            im = Image.open(SD + "/sleep/c.bmp").convert("L").crop((264, 740, 528, 780))
+            n = sum(1 for q in im.tobytes() if q == val)
+            check(n > 300, f"texte {ink} sur {tint} : niveau {val} présent ({n} px)")
+    # Limite de longueur, textes longs et superposition
+    pg.fill(C + "[data-k=text]", ""); pg.click(C + "[data-k=text]"); pg.keyboard.type("W" * 60)
+    check(len(pg.input_value(C + "[data-k=text]")) == 40, "texte libre limité à 40 caractères")
+    check("40/40" in pg.inner_text(C + "[data-text-out]"), "compteur de caractères")
+    pg.select_option(C + "[data-k=tint]", "black"); pg.select_option(C + "[data-k=ink]", "strong")
+    pg.check(C + "[data-k=name]"); pg.select_option(C + "[data-k=nameV]", "bottom"); pg.select_option(C + "[data-k=nameH]", "left")
+    save(); wait_done(); shutil.copy(SD + "/sleep/c.bmp", OUT + "/text_long.bmp")
+    box = diff_box(ref); check(box and box[0] > 5 and box[2] < 523, f"texte long : reste dans l'écran {box}")
+    pg.fill(C + "[data-k=text]", "Vacances d'été 2026"); save(); wait_done(); shutil.copy(SD + "/sleep/c.bmp", OUT + "/text_both.bmp")
+
+    # 4d. Aperçu de chaque fond détecté, identique au fichier produit
+    n0 = len(log()); open_settings(); wait_done(); time.sleep(2)
+    check(not [e for e in log()[n0:] if e[0] == "PUT"], "textes : rechargement sans réécriture")
+    names = pg.locator(C + "[data-files] option").all_inner_texts()
+    check(names == ["/" + w for w in WALL], f"aperçu : fonds listés {names}")
+    for i, w in enumerate(WALL):
+        pg.wait_for_function("t => document.querySelector('#plugin-sleep-vignette [data-preview-out]').textContent === t", arg=f"{i+1}/5")
+        px = bytes(pg.evaluate("""() => { const c = document.querySelector('#plugin-sleep-vignette [data-preview]');
+            const d = c.getContext('2d').getImageData(0,0,c.width,c.height).data; const o = [];
+            for (let i = 0; i < d.length; i += 4) o.push(d[i]); return o; }"""))
+        check(px == Image.open(SD + "/" + w).convert("L").tobytes(), f"aperçu de {w} identique au fichier produit")
+        if i == 0: pg.screenshot(path=OUT + "/shot_text.png", full_page=True)
+        pg.click(C + "[data-act=next]")
+    check(pg.input_value(C + "[data-files]") == "/sleep.bmp", "aperçu : retour au premier après le dernier")
+    pg.uncheck(C + "[data-k=sleepBmp]"); time.sleep(1)
+    check("/sleep.bmp" not in pg.locator(C + "[data-files] option").all_inner_texts(), "aperçu : /sleep.bmp exclu de la liste")
+    pg.check(C + "[data-k=sleepBmp]")
+
+    # 4e. Fond renommé : original conservé, nom réécrit ; idem sans empreinte (version 2.1)
+    for legacy in (False, True):
+        if legacy:
+            st = json.load(open(PDIR + "/state.json"))
+            for e in st["files"].values(): e.pop("print")
+            json.dump(st, open(PDIR + "/state.json", "w"))
+        before = md5(SD + "/.sleep/a.bmp")
+        os.rename(SD + "/.sleep/a.bmp", SD + "/.sleep/Plage.bmp")
+        open_settings(); r1 = wait_done(); time.sleep(1); print("  ->", r1)
+        check("Erreur" not in r1 and md5(PDIR + "/originals/dot-sleep__Plage.bmp") == init[".sleep/a.bmp"]
+              and not os.path.exists(PDIR + "/originals/dot-sleep__a.bmp"), f"renommé (2.1={legacy}) : original suivi")
+        check(md5(SD + "/.sleep/Plage.bmp") != before, f"renommé (2.1={legacy}) : nouveau nom écrit")
+        os.rename(SD + "/.sleep/Plage.bmp", SD + "/.sleep/a.bmp")
+        open_settings(); wait_done(); time.sleep(1)
+        check(md5(SD + "/.sleep/a.bmp") == before, f"renommé (2.1={legacy}) : retour à l'identique")
+    pg.uncheck(C + "[data-k=name]"); pg.fill(C + "[data-k=text]", ""); save(); wait_done()
+    pg.fill(C + "[data-k=gradient]", "200"); save(); wait_done()
+
     # 4a. Option « Inclure /sleep.bmp »
     pg.uncheck("#plugin-sleep-vignette [data-k=sleepBmp]"); save(); print("  ->", wait_done())
     check(md5(SD + "/sleep.bmp") == init["sleep.bmp"], "sans /sleep.bmp : original remis en place")
@@ -155,6 +238,12 @@ with sync_playwright() as p:
     shutil.copytree(AUTO_PAYLOAD, SD + "/plugins/sleep-vignette-auto")
     open_settings()
     check("compagnon « sleep-vignette-auto » installé" in pg.inner_text("#plugin-sleep-vignette"), "note : compagnon installé signalé")
+
+    mf = SD + "/plugins/sleep-vignette-auto/manifest.json"; m = json.load(open(mf)); good = m["version"]
+    check(pg.query_selector("[data-outdated]") is None, "compagnon à jour : pas d'avertissement")
+    m["version"] = "2.1.0"; json.dump(m, open(mf, "w")); open_settings()
+    check("2.1.0" in pg.inner_text("[data-outdated]"), "compagnon ancien : avertissement")
+    m["version"] = good; json.dump(m, open(mf, "w"))
 
     # 5. Nouveau fond envoyé par le Gestionnaire : traité automatiquement
     # renommer en e.bmp : on passe par l'API directement pour rester simple
@@ -212,8 +301,8 @@ with sync_playwright() as p:
     check("processed automatically" in en.inner_text("#plugin-sleep-vignette-auto"), "interface en anglais (compagnon)")
     en.close()
 
-    errs_f = [e for e in errs if "Failed to load resource" not in e]
-    pass
+    errs_f = [e for e in errs if "Failed to load resource" not in e
+              and "willReadFrequently" not in e]   # caused by this test reading the preview canvas
     check(not errs_f, "aucune erreur JS (%s)" % errs_f[:3])
     pg.close(); b.close()
 srv.terminate()

@@ -4,13 +4,16 @@ Adds a vignette effect (darkened or lightened edges) to your sleep screen wallpa
 
 ## Settings
 
-All settings are in the web interface, **Plugins** tab, with a live preview:
+All settings are in the web interface, **Plugins** tab, with a live preview on each wallpaper found:
 
 - **Enable**
 - **Edge tint**: white, light grey, mid grey, dark grey or black
 - **Edge size**: where the vignette starts, from 5 to 75 %
 - **Fade length**: 0 % gives a sharp edge, 100 % fades right up to the screen edge, up to 200 % for an even softer fade
 - **Edge shape**: oval (default), round, rectangular or square
+- **File name**: writes the image name, without its extension, in the corner of your choice
+- **Custom text**: one line, up to 40 characters, placed the same way
+- **Text colour**: white or light grey on dark edges, black or dark grey on light edges
 - **Include /sleep.bmp**: untick it if another plugin (weather…) rewrites /sleep.bmp each time the reader sleeps
 
 ## How it works
@@ -27,4 +30,4 @@ By macfizz. Developed with the help of an AI assistant (Claude, by Anthropic). M
 
 # Vignettage veille
 
-Ajoute un effet de vignettage aux fonds d'écran de veille (mode **Personnalisé**). Réglages dans l'onglet **Plugins** : activation, teinte, taille du bord, taille du dégradé, forme, et prise en compte de /sleep.bmp. L'interface est en français si le navigateur l'est. Les originaux sont conservés et remis en place à la désactivation.
+Ajoute un effet de vignettage aux fonds d'écran de veille (mode **Personnalisé**). Réglages dans l'onglet **Plugins** : activation, teinte, taille du bord, taille du dégradé, forme, nom du fichier et ligne de texte libre (40 caractères au plus) dans le coin de votre choix, et prise en compte de /sleep.bmp. L'aperçu montre chaque fond détecté. L'interface est en français si le navigateur l'est. Les originaux sont conservés et remis en place à la désactivation.

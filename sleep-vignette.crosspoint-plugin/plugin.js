@@ -25,6 +25,15 @@
   const MAIN_NAME = 'sleep-vignette', AUTO_NAME = 'sleep-vignette-auto';
   const TINT_KEYS = ['white', 'light', 'mid', 'dark', 'black'];
   const SHAPE_KEYS = ['oval', 'round', 'rect', 'square'];
+  // Couleurs possibles des textes selon la teinte du bord, la plus contrastée en
+  // premier. 0, 85, 170 et 255 sont les niveaux natifs de l'écran : pas de tramage.
+  const INKS = { white: 255, light: 170, dark: 85, black: 0 };
+  const INK_KEYS = {
+    black: ['white', 'light'], dark: ['white', 'light'], mid: ['white', 'black'],
+    light: ['black', 'dark'], white: ['black', 'dark']
+  };
+  const TEXT_MAX = 40;                                     // longueur du texte libre
+  const VPOS = ['top', 'bottom'], HPOS = ['left', 'right'];
 
   // ------------------------------------------------- textes (français / anglais)
   const LANG = /^fr\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '') ? 'fr' : 'en';
@@ -38,6 +47,16 @@
       sleepBmp: 'Inclure /sleep.bmp',
       sleepBmpHint: 'À décocher si un autre plugin (météo…) réécrit /sleep.bmp à chaque mise en veille.',
       tint: 'Teinte du bord', size: 'Taille du bord', gradient: 'Taille du dégradé', shape: 'Forme du bord',
+      showName: 'Nom du fichier', show: 'Afficher',
+      showNameHint: 'Nom de l\'image, sans l\'extension.',
+      freeText: 'Texte libre', freeTextHint: (n) => `Une ligne, ${n} caractères au plus.`,
+      ink: 'Couleur des textes', inkHint: 'Choix adaptés à la teinte du bord.',
+      vpos: { top: 'Haut', bottom: 'Bas' }, hpos: { left: 'Gauche', right: 'Droite' },
+      vertical: 'Position verticale', horizontal: 'Position horizontale',
+      preview: 'Aperçu', prev: 'Fond précédent', next: 'Fond suivant',
+      loading: 'Chargement de l\'aperçu…', noFiles: 'Aucun fond détecté : aperçu sur une image d\'exemple.',
+      sampleName: 'exemple',
+      updateAuto: (v) => `Le compagnon « ${AUTO_NAME} » est en version ${v} : mets-le à jour aussi, sinon il effacera les textes.`,
       save: 'Enregistrer et appliquer',
       note: (root, auto, dir) => `S'applique aux images BMP de /.sleep et /sleep${root ? ' ainsi qu\'à /sleep.bmp' : ''}, ` +
         `à l'ouverture de cet onglet` + (auto
@@ -76,6 +95,16 @@
       sleepBmp: 'Include /sleep.bmp',
       sleepBmpHint: 'Untick if another plugin (weather…) rewrites /sleep.bmp each time the reader sleeps.',
       tint: 'Edge tint', size: 'Edge size', gradient: 'Fade length', shape: 'Edge shape',
+      showName: 'File name', show: 'Show',
+      showNameHint: 'Image name, without its extension.',
+      freeText: 'Custom text', freeTextHint: (n) => `One line, up to ${n} characters.`,
+      ink: 'Text colour', inkHint: 'Choices match the edge tint.',
+      vpos: { top: 'Top', bottom: 'Bottom' }, hpos: { left: 'Left', right: 'Right' },
+      vertical: 'Vertical position', horizontal: 'Horizontal position',
+      preview: 'Preview', prev: 'Previous wallpaper', next: 'Next wallpaper',
+      loading: 'Loading preview…', noFiles: 'No wallpaper found: previewing a sample image.',
+      sampleName: 'sample',
+      updateAuto: (v) => `The “${AUTO_NAME}” companion is version ${v}: please update it too, otherwise it will remove the texts.`,
       save: 'Save and apply',
       note: (root, auto, dir) => `Applies to the BMP images in /.sleep and /sleep${root ? ' and to /sleep.bmp' : ''}, ` +
         `when this tab is opened` + (auto
@@ -109,7 +138,8 @@
   const T = STRINGS[LANG];
   const SIZE_MIN = 5, SIZE_MAX = 75;
   const GRAD_MIN = 0, GRAD_MAX = 200;
-  const DEFAULTS = { enabled: false, sleepBmp: true, tint: 'black', size: 25, gradient: 100, shape: 'oval' };
+  const DEFAULTS = { enabled: false, sleepBmp: true, tint: 'black', size: 25, gradient: 100, shape: 'oval',
+    name: false, nameV: 'bottom', nameH: 'left', text: '', textV: 'bottom', textH: 'right', ink: 'strong' };
   // Emplacements lus par l'écran de veille « Personnalisé ».
   const SOURCES = [
     { dir: '/', only: 'sleep.bmp', prefix: 'root' },
@@ -130,6 +160,12 @@
     c.gradient = Math.round(Number(c.gradient));
     if (!Number.isFinite(c.gradient)) c.gradient = DEFAULTS.gradient;
     c.gradient = Math.min(GRAD_MAX, Math.max(GRAD_MIN, c.gradient));
+    c.name = c.name === true;
+    c.text = Array.from(String(c.text == null ? '' : c.text).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim())
+      .slice(0, TEXT_MAX).join('').trim();
+    for (const k of ['nameV', 'textV']) if (!VPOS.includes(c[k])) c[k] = DEFAULTS[k];
+    for (const k of ['nameH', 'textH']) if (!HPOS.includes(c[k])) c[k] = DEFAULTS[k];
+    if (c.ink !== 'soft') c.ink = 'strong';
     return c;
   }
 
@@ -323,6 +359,66 @@
     return { w: W, h: H, gray: out };
   }
 
+  // ------------------------------------------------------------------ textes
+  const baseName = (file) => file.replace(/\.[^.]*$/, '');
+
+  // Écrit le nom du fichier et le texte libre dans les coins choisis. Deux textes
+  // du même côté (haut ou bas) partagent la ligne s'ils tiennent, sinon ils sont
+  // empilés, le nom au-dessus. Un texte trop long est réduit, puis abrégé par « … ».
+  function drawCaptions(img, cfg, file) {
+    const items = [];
+    if (cfg.name) items.push({ text: baseName(file), v: cfg.nameV, h: cfg.nameH });
+    if (cfg.text) items.push({ text: cfg.text, v: cfg.textV, h: cfg.textH });
+    if (!items.length) return img;
+    const { w: W, h: H } = img;
+    const unit = Math.min(W, H);
+    const big = unit * 0.053, small = unit * 0.038, margin = Math.round(unit * 0.045);
+    const room = W - 2 * margin;
+    const canvas = grayToCanvas(img);
+    const ctx = canvas.getContext('2d');
+    const setFont = (px) => { ctx.font = `600 ${px}px "Helvetica Neue", Arial, "Liberation Sans", sans-serif`; };
+    for (const it of items) {
+      it.px = big;
+      setFont(big);
+      it.width = ctx.measureText(it.text).width;
+      if (it.width <= room) continue;
+      it.px = Math.max(small, big * room / it.width * 0.99);
+      setFont(it.px);
+      const chars = Array.from(it.text);
+      while (chars.length > 1 && ctx.measureText(it.text).width > room) {
+        chars.pop();
+        it.text = chars.join('').trimEnd() + '…';
+      }
+      it.width = ctx.measureText(it.text).width;
+    }
+    const level = INKS[INK_KEYS[cfg.tint][cfg.ink === 'soft' ? 1 : 0]];
+    const css = (v) => `rgb(${v},${v},${v})`;
+    ctx.textBaseline = 'alphabetic';
+    for (const v of VPOS) {
+      const group = items.filter((it) => it.v === v);
+      const sameLine = group.length === 2 && group[0].h !== group[1].h &&
+        group[0].width + group[1].width + big <= room;
+      const lines = group.length === 2 && !sameLine ? 2 : 1;
+      group.forEach((it, i) => {
+        const line = lines === 2 ? i : 0;
+        const y = v === 'top' ? margin + big * 0.8 + line * big * 1.3
+                              : H - margin - big * 0.2 - (lines - 1 - line) * big * 1.3;
+        const x = it.h === 'left' ? margin : W - margin - it.width;
+        setFont(it.px);
+        ctx.fillStyle = css(level);
+        // Halo de la teinte du bord : lisible même là où le fondu laisse voir l'image.
+        ctx.shadowColor = css(TINTS[cfg.tint]);
+        ctx.shadowBlur = big * 0.4;
+        for (let k = 0; k < 4; k++) ctx.fillText(it.text, x, y);
+        ctx.shadowColor = 'transparent';
+        ctx.fillText(it.text, x, y);
+      });
+    }
+    return canvasToGray(canvas);
+  }
+
+  const render = (img, cfg, file) => drawCaptions(applyVignette(img, cfg), cfg, file);
+
   // ---------------------------------------------------- écriture BMP 8 bits
   function bmpSize(W, H) { return 14 + 40 + 1024 + ((W + 3) & ~3) * H; }
 
@@ -356,6 +452,13 @@
 
   const isOurs = (ab) => { const u8 = new Uint8Array(ab, 0, Math.min(8, ab.byteLength));
     return u8.length >= 8 && u8[0] === 0x42 && u8[1] === 0x4D && u8[6] === MARK0 && u8[7] === MARK1; };
+
+  // Empreinte (FNV-1a) d'un fichier produit : le reconnaît s'il a été renommé.
+  function fingerprint(bytes) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
+    return h >>> 0;
+  }
 
   // ------------------------------------------------------------ accès liseuse
   const enc = encodeURIComponent;
@@ -401,7 +504,10 @@
     return { device, W: dims[0], H: dims[1], crop };
   }
   const signature = (cfg, env) =>
-    `${env.W}x${env.H}${env.crop ? 'c' : 'f'}|${cfg.tint}|${cfg.size}|${cfg.gradient}|${cfg.shape}`;
+    `${env.W}x${env.H}${env.crop ? 'c' : 'f'}|${cfg.tint}|${cfg.size}|${cfg.gradient}|${cfg.shape}` +
+    // Sans texte, la signature reste celle des versions 2.1 : rien n'est retraité.
+    (cfg.name || cfg.text ? '|' + JSON.stringify([cfg.name && [cfg.nameV, cfg.nameH],
+      cfg.text && [cfg.text, cfg.textV, cfg.textH], cfg.ink]) : '');
 
   // ==================================================================== plugin
   CrossPoint.registerPlugin(async (container, api) => {
@@ -414,7 +520,9 @@
     try { plugins = await getJson('/api/plugins'); } catch (e) { /* liste indisponible */ }
     if (!Array.isArray(plugins)) plugins = [];
     const mainInfo = plugins.find((p) => p.name === MAIN_NAME);
-    const autoInstalled = plugins.some((p) => p.name === AUTO_NAME);
+    const autoInfo = plugins.find((p) => p.name === AUTO_NAME);
+    const autoInstalled = !!autoInfo;
+    const autoOutdated = autoInstalled && !!mainInfo && !!autoInfo.version && autoInfo.version !== mainInfo.version;
     const dataDir = isAuto ? ((mainInfo && mainInfo.dir) || '/plugins/' + MAIN_NAME) : api.dir;
     const origDir = dataDir + '/originals';
     const enc8 = (t) => new TextEncoder().encode(t);
@@ -455,26 +563,64 @@
       return total;
     }
 
+    // Liste les fonds d'écran présents ; errors reçoit les dossiers illisibles.
+    async function listWallpapers(errors, listedDirs) {
+      const found = [];
+      for (const src of SOURCES) {
+        let files;
+        try { files = await listDir(src.dir); } catch (e) { errors.push(e.message); continue; }
+        if (listedDirs) listedDirs.add(src.dir);
+        for (const f of files) {
+          if (f.isDirectory || f.name.startsWith('.') || !/\.bmp$/i.test(f.name)) continue;
+          if (src.only && f.name !== src.only) continue;
+          found.push({ src, f, path: joinPath(src.dir, f.name) });
+        }
+      }
+      return found;
+    }
+
     async function processOnce() {
       const res = { changed: 0, restored: 0, errors: [] };
       const env = await readEnv();
       const sig = signature(cfg, env);
-      const seen = new Set();
       const listedDirs = new Set();
       let dirReady = false;
-      const todo = [];
+      const todo = await listWallpapers(res.errors, listedDirs);
+      const seen = new Set(todo.map((t) => t.path));
+      let unmatched = false;       // fichier vignetté dont l'original n'a pas été retrouvé
 
-      for (const src of SOURCES) {
-        let files;
-        try { files = await listDir(src.dir); } catch (e) { res.errors.push(e.message); continue; }
-        listedDirs.add(src.dir);
-        for (const f of files) {
-          if (f.isDirectory || f.name.startsWith('.') || !/\.bmp$/i.test(f.name)) continue;
-          if (src.only && f.name !== src.only) continue;
-          const path = joinPath(src.dir, f.name);
-          seen.add(path);
-          todo.push({ src, f, path });
-        }
+      // Fonds renommés ou déplacés : leur original est encore rangé sous l'ancien nom.
+      const fetched = new Map();   // fichiers déjà lus ici, pour ne pas les relire plus bas
+      const gone = () => Object.keys(state.files).filter((p) =>
+        !seen.has(p) && listedDirs.has(p.slice(0, p.lastIndexOf('/')) || '/'));
+      const adopt = async ({ src, f, path }, old) => {
+        const entry = state.files[old], orig = src.prefix + '__' + f.name;
+        if (entry.orig !== orig) await upload(origDir, orig, await download(joinPath(origDir, entry.orig)));
+        // Le nom écrit sur l'image n'est plus le bon : signature vidée pour la refaire.
+        state.files[path] = Object.assign({}, entry, { orig, sig: cfg.name ? '' : entry.sig });
+        delete state.files[old];
+        await saveState();
+        if (entry.orig !== orig) await removeFile(joinPath(origDir, entry.orig));
+      };
+      if (gone().length) {
+        try {
+          const strays = [];
+          for (const item of todo) {
+            if (state.files[item.path] || !gone().some((p) => state.files[p].size === item.f.size)) continue;
+            const ab = await download(item.path);
+            fetched.set(item.path, ab);
+            if (!isOurs(ab)) continue;
+            const print = fingerprint(new Uint8Array(ab));
+            const old = gone().find((p) => state.files[p].print === print);
+            if (old) await adopt(item, old); else strays.push(item);
+          }
+          // Fichiers de la version 2.1, sans empreinte : seulement si le choix est évident.
+          const left = gone();
+          if (strays.length === 1 && left.length === 1 && state.files[left[0]].print === undefined) {
+            await adopt(strays.pop(), left[0]);
+          }
+          unmatched = strays.length > 0;
+        } catch (e) { unmatched = true; res.errors.push(e.message || String(e)); }
       }
 
       let n = 0;
@@ -494,7 +640,7 @@
               // Fichier produit par le plugin, réglages modifiés : on repart de l'original.
               original = await download(joinPath(origDir, origName));
             } else {
-              const current = await download(path);
+              const current = fetched.get(path) || await download(path);
               if (isOurs(current)) {
                 // Déjà vignetté (état perdu) : on récupère l'original s'il existe.
                 try { original = await download(joinPath(origDir, origName)); }
@@ -508,10 +654,10 @@
             let img;
             try { img = await decodeImage(original); }
             catch (e) { res.errors.push(T.errUnreadable(path)); failed.add(path + '|' + f.size); continue; }
-            const out = encodeBmp8(applyVignette(toScreen(img, env.W, env.H, env.crop), cfg));
+            const out = encodeBmp8(render(toScreen(img, env.W, env.H, env.crop), cfg, f.name));
             // L'état est enregistré avant l'écriture : si celle-ci échoue, la taille
             // ne correspondra pas et le fichier sera repris tel quel au prochain passage.
-            state.files[path] = { orig: origName, size: out.length, sig };
+            state.files[path] = { orig: origName, size: out.length, sig, print: fingerprint(out) };
             await saveState();
             await upload(src.dir, f.name, out);
             res.changed++;
@@ -532,8 +678,9 @@
       }
 
       // Fonds d'écran supprimés entre-temps : on oublie leur original.
+      // Sauf s'il reste un fichier orphelin : l'un de ces originaux est peut-être le sien.
       let pruned = false;
-      for (const path of Object.keys(state.files)) {
+      for (const path of unmatched ? [] : Object.keys(state.files)) {
         const dir = path.slice(0, path.lastIndexOf('/')) || '/';
         if (seen.has(path) || !listedDirs.has(dir)) continue;
         try { await removeFile(joinPath(origDir, state.files[path].orig)); } catch (e) { /* déjà absent */ }
@@ -598,6 +745,10 @@
         <div class="setting-name">${label}</div>
         <div class="setting-control">${control}</div>
       </div>`;
+    const hint = (t) => `<div style="font-weight:normal;font-size:0.85em;color:var(--muted-color)">${t}</div>`;
+    const place = (k) => `<div style="display:flex;gap:6px;margin-top:6px">
+      <select data-k="${k}V" style="flex:1;min-width:0" aria-label="${T.vertical}">${opts(VPOS, T.vpos, cfg[k + 'V'])}</select>
+      <select data-k="${k}H" style="flex:1;min-width:0" aria-label="${T.horizontal}">${opts(HPOS, T.hpos, cfg[k + 'H'])}</select></div>`;
     const slider = (k, min, max) =>
       `<input type="range" data-k="${k}" min="${min}" max="${max}" step="5" style="vertical-align:middle">` +
       `<span data-${k}-out style="margin-left:6px"></span>`;
@@ -608,13 +759,28 @@
       ${row(T.size, slider('size', SIZE_MIN, SIZE_MAX))}
       ${row(T.gradient, slider('gradient', GRAD_MIN, GRAD_MAX))}
       ${row(T.shape, `<select data-k="shape">${opts(SHAPE_KEYS, T.shapes, cfg.shape)}</select>`)}
-      ${row(`${T.sleepBmp}<div style="font-weight:normal;font-size:0.85em;color:var(--muted-color)">${T.sleepBmpHint}</div>`,
+      ${row(T.showName + hint(T.showNameHint),
+            `<label><input type="checkbox" data-k="name"> ${T.show}</label> ${place('name')}`)}
+      ${row(T.freeText + hint(T.freeTextHint(TEXT_MAX)),
+            `<input type="text" data-k="text" maxlength="${TEXT_MAX}" aria-label="${T.freeText}" style="width:100%;max-width:260px;box-sizing:border-box">
+             <span data-text-out style="color:var(--muted-color);font-size:0.85em"></span> ${place('text')}`)}
+      ${row(T.ink + hint(T.inkHint), `<select data-k="ink"></select>`)}
+      ${row(T.sleepBmp + hint(T.sleepBmpHint),
             `<input type="checkbox" data-k="sleepBmp">`)}
       <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:10px">
-        <canvas data-preview style="width:150px;border:1px solid var(--border-color);background:#fff"></canvas>
+        <div style="width:264px;max-width:100%">
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+            <button type="button" class="btn-small" data-act="prev" title="${T.prev}" aria-label="${T.prev}">‹</button>
+            <select data-files aria-label="${T.preview}" style="flex:1;min-width:0"></select>
+            <button type="button" class="btn-small" data-act="next" title="${T.next}" aria-label="${T.next}">›</button>
+          </div>
+          <canvas data-preview style="display:block;width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:#fff"></canvas>
+          <p data-preview-out style="color:var(--muted-color);font-size:0.85em;margin:4px 0 0"></p>
+        </div>
         <div style="flex:1;min-width:200px">
           <p style="margin-top:0"><button class="btn-small btn-add" data-act="save">${T.save}</button></p>
           <p data-out style="color:var(--muted-color)"></p>
+          ${autoOutdated ? '<p data-outdated style="color:var(--danger-color)"></p>' : ''}
           <p data-note style="color:var(--muted-color);font-size:0.9em"></p>
         </div>
       </div>`;
@@ -624,28 +790,47 @@
     onProgress = (t) => setOut(t);
     const updateNote = () => { $('[data-note]').textContent = T.note(cfg.sleepBmp, autoInstalled, dataDir); };
     updateNote();
+    if (autoOutdated) $('[data-outdated]').textContent = T.updateAuto(autoInfo.version);
 
     const fields = {
       enabled: $('[data-k=enabled]'), sleepBmp: $('[data-k=sleepBmp]'), tint: $('[data-k=tint]'),
       size: $('[data-k=size]'), gradient: $('[data-k=gradient]'), shape: $('[data-k=shape]')
     };
+    for (const k of ['name', 'nameV', 'nameH', 'text', 'textV', 'textH', 'ink']) fields[k] = $(`[data-k=${k}]`);
+    fields.name.checked = cfg.name;
+    fields.text.value = cfg.text;
+    // Les couleurs proposées suivent la teinte : claires sur bord sombre, et inversement.
+    const fillInks = (tint, ink) => {
+      fields.ink.innerHTML = INK_KEYS[tint].map((k, i) =>
+        `<option value="${i ? 'soft' : 'strong'}">${T.tints[k]}</option>`).join('');
+      fields.ink.value = ink;
+    };
+    fillInks(cfg.tint, cfg.ink);
+    fields.tint.addEventListener('change', () => fillInks(fields.tint.value, fields.ink.value));
     fields.enabled.checked = cfg.enabled;
     fields.sleepBmp.checked = cfg.sleepBmp;
     fields.size.value = cfg.size;
     fields.gradient.value = cfg.gradient;
     const readForm = () => normalizeConfig({
       enabled: fields.enabled.checked, sleepBmp: fields.sleepBmp.checked, tint: fields.tint.value,
-      size: Number(fields.size.value), gradient: Number(fields.gradient.value), shape: fields.shape.value
+      size: Number(fields.size.value), gradient: Number(fields.gradient.value), shape: fields.shape.value,
+      name: fields.name.checked, nameV: fields.nameV.value, nameH: fields.nameH.value,
+      text: fields.text.value, textV: fields.textV.value, textH: fields.textH.value, ink: fields.ink.value
     });
     const showValues = (c) => {
       $('[data-size-out]').textContent = c.size + ' %';
       $('[data-gradient-out]').textContent = c.gradient + ' %';
+      $('[data-text-out]').textContent = Array.from(fields.text.value).length + '/' + TEXT_MAX;
     };
     showValues(cfg);
 
     // ---------------------------------------------------------------- aperçu
     const canvas = $('[data-preview]');
-    let previewEnv = null, previewSrc = null, previewTimer = null;
+    const picker = $('[data-files]');
+    const previewOut = $('[data-preview-out]');
+    const PREVIEW_CACHE = 12;                // fonds gardés en mémoire (environ 400 Ko chacun)
+    const cache = new Map();                 // chemin -> image à la taille de l'écran
+    let wallpapers = [], previewEnv = null, previewSrc = null, previewName = '', previewTimer = null, ticket = 0;
     function sampleImage(W, H) {
       const gray = new Uint8Array(W * H);
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -653,30 +838,84 @@
       }
       return { w: W, h: H, gray };
     }
-    async function loadPreviewSource() {
-      previewEnv = await readEnv();
-      const W = previewEnv.W || 480, H = previewEnv.H || 800;
-      try {
-        const done = Object.entries(state.files)[0];
-        let ab = null;
-        if (done) ab = await download(joinPath(origDir, done[1].orig));
-        else {
-          for (const src of SOURCES) {
-            const files = await listDir(src.dir).catch(() => []);
-            const f = files.find((x) => !x.isDirectory && /\.bmp$/i.test(x.name) && !x.name.startsWith('.') &&
-                                         (!src.only || x.name === src.only));
-            if (f) { ab = await download(joinPath(src.dir, f.name)); break; }
-          }
-        }
-        if (ab) { previewSrc = toScreen(await decodeImage(ab), W, H, previewEnv.crop); return; }
-      } catch (e) { /* aperçu sur image d'exemple */ }
-      previewSrc = sampleImage(W, H);
+    // Image sans vignettage : l'original si le fichier a déjà été traité.
+    async function loadOriginal({ src, f, path }) {
+      const st = state.files[path];
+      if (st && st.size === f.size) return download(joinPath(origDir, st.orig));
+      const ab = await download(path);
+      if (!isOurs(ab)) return ab;
+      try { return await download(joinPath(origDir, (state.files[path] || {}).orig || src.prefix + '__' + f.name)); }
+      catch (e) { throw new Error(T.errAlready(path)); }
     }
+    async function showWallpaper() {
+      const mine = ++ticket;                 // seul le dernier fond demandé s'affiche
+      const item = wallpapers.find((w) => w.path === picker.value);
+      const env = previewEnv;
+      if (!item) {
+        previewSrc = sampleImage(env.W || 480, env.H || 800);
+        previewName = T.sampleName + '.bmp';
+        previewOut.textContent = T.noFiles;
+        return drawPreview();
+      }
+      const position = () => `${wallpapers.indexOf(item) + 1}/${wallpapers.length}`;
+      let img = cache.get(item.path);
+      if (!img) {
+        previewOut.textContent = T.loading;
+        canvas.style.opacity = '0.4';
+        try {
+          const ab = await loadOriginal(item);
+          let decoded;
+          try { decoded = await decodeImage(ab); } catch (e) { throw new Error(T.errUnreadable(item.path)); }
+          img = toScreen(decoded, env.W, env.H, env.crop);
+        } catch (e) {
+          if (mine !== ticket) return;
+          previewSrc = null;
+          canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+          canvas.style.opacity = '';
+          previewOut.textContent = T.error + (e.message || e);
+          return;
+        }
+        cache.set(item.path, img);
+        if (cache.size > PREVIEW_CACHE) cache.delete(cache.keys().next().value);
+      }
+      if (mine !== ticket) return;
+      canvas.style.opacity = '';
+      previewSrc = img;
+      previewName = item.f.name;
+      previewOut.textContent = position();
+      drawPreview();
+    }
+    // Met à jour la liste en gardant si possible le fond affiché.
+    async function refreshWallpapers() {
+      if (!previewEnv) previewEnv = await readEnv();
+      const found = await listWallpapers([]);
+      wallpapers = found.filter((w) => w.src.prefix !== 'root' || fields.sleepBmp.checked);
+      const current = picker.value;
+      picker.textContent = '';
+      for (const w of wallpapers) {
+        const o = document.createElement('option');
+        o.value = w.path; o.textContent = w.path;
+        picker.appendChild(o);
+      }
+      if (wallpapers.some((w) => w.path === current)) picker.value = current;
+      picker.disabled = !wallpapers.length;
+      $('[data-act=prev]').disabled = $('[data-act=next]').disabled = wallpapers.length < 2;
+      await showWallpaper();
+    }
+    const step = (d) => {
+      if (!wallpapers.length) return;
+      picker.selectedIndex = (picker.selectedIndex + d + wallpapers.length) % wallpapers.length;
+      showWallpaper();
+    };
+    $('[data-act=prev]').onclick = () => step(-1);
+    $('[data-act=next]').onclick = () => step(1);
+    picker.addEventListener('change', showWallpaper);
+    fields.sleepBmp.addEventListener('change', refreshWallpapers);
     function drawPreview() {
       const c = readForm();
       showValues(c);
       if (!previewSrc) return;
-      const img = applyVignette(previewSrc, c);
+      const img = render(previewSrc, c, previewName);
       canvas.width = img.w; canvas.height = img.h;
       const ctx = canvas.getContext('2d');
       const id = ctx.createImageData(img.w, img.h);
@@ -685,8 +924,9 @@
       }
       ctx.putImageData(id, 0, 0);
     }
-    const schedulePreview = () => { clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 120); };
-    for (const k of ['tint', 'size', 'gradient', 'shape']) {
+    const schedulePreview = () => { showValues(readForm()); clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 120); };
+    for (const k of Object.keys(fields)) {
+      if (k === 'enabled' || k === 'sleepBmp') continue;
       fields[k].addEventListener('input', schedulePreview);
       fields[k].addEventListener('change', schedulePreview);
     }
@@ -705,8 +945,9 @@
     const run = async () => {
       try {
         const r = await processAll();
-        if (r) report(r);
-        else setOut(T.busy);
+        if (!r) return setOut(T.busy);
+        report(r);
+        if (r.changed || r.restored) await refreshWallpapers();
       } catch (e) { setOut(T.error + (e.message || e), 'var(--danger-color)'); }
     };
 
@@ -719,7 +960,9 @@
       await run();
     };
 
-    loadPreviewSource().then(drawPreview);
-    if (cfg.enabled || Object.keys(state.files).length) run();
+    // L'aperçu d'abord : la liseuse ne sert qu'une requête à la fois.
+    refreshWallpapers().catch((e) => { previewOut.textContent = T.error + (e.message || e); }).then(() => {
+      if (cfg.enabled || Object.keys(state.files).length) run();
+    });
   });
 })();

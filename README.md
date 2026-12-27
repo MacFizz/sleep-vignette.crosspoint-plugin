@@ -9,13 +9,18 @@ wallpapers of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoin
 
 ## Features
 
-- Settings in the web interface, **Plugins** tab, with a live preview:
+- Settings in the web interface, **Plugins** tab, with a live preview on each wallpaper found:
   - **Enable**
   - **Edge tint**: white, light grey, mid grey, dark grey or black
   - **Edge size**: where the vignette starts (5–75 %)
   - **Fade length**: 0 % = sharp edge, 100 % = fades right up to the screen
     edge, up to 200 % for an even softer fade
   - **Edge shape**: oval (default), round, rectangular or square
+  - **File name**: writes the image name, without its extension, top or bottom,
+    left or right
+  - **Custom text**: one line, up to 40 characters, placed the same way
+  - **Text colour**: white or light grey on dark edges, black or dark grey on
+    light edges, white or black on mid grey
   - **Include /sleep.bmp**: untick it if another plugin (weather…) rewrites
     `/sleep.bmp` each time the reader sleeps
 - Processes `/sleep.bmp` and the BMP images in `/.sleep` and `/sleep`
@@ -50,13 +55,14 @@ wallpaper files themselves:
 2. it is placed on the screen the way the reader does it (centred, scaled down
    only when larger, *Fit* or *Crop* following the reader's setting), at the
    screen size (X3: 528 × 792, X4: 480 × 800);
-3. the vignette is applied and the result is written back as an 8-bit
+3. the vignette, then the file name and custom text, are applied and the result is written back as an 8-bit
    greyscale BMP, which the reader dithers like any other wallpaper.
 
 `state.json` remembers which files were processed and with which settings, so
 only new or changed wallpapers are processed. The plugin's own BMPs are tagged
 (`VG` in the header's reserved bytes), so a lost `state.json` never causes a
-double vignette.
+double vignette. It also keeps a fingerprint of each result, so a renamed
+wallpaper keeps its original and gets its new name written.
 
 The main plugin processes wallpapers when the Plugins tab is opened and when
 settings are saved. The companion, mounted on the File Manager, does it when
@@ -65,6 +71,9 @@ share the main plugin's `config.json`, `state.json` and `originals/`.
 
 ## Limitations
 
+- Long texts are shrunk, then cut with “…”. Two texts in the same half share a
+  line if they fit, otherwise they are stacked.
+- Update both plugins together: an older companion would remove the texts.
 - Processing needs the browser page to be open; a large photo takes a few
   seconds to transfer over Wi-Fi.
 - Only the X3 and X4 screen sizes are known. On other devices, the image keeps
@@ -101,9 +110,11 @@ By macfizz. Developed with the help of an AI assistant (Claude, by Anthropic).
 Ajoute un effet de vignettage (bords assombris ou éclaircis) aux fonds d'écran
 de veille de CrossPoint Reader.
 
-- Réglages dans l'interface web, onglet **Plugins**, avec aperçu : activation,
+- Réglages dans l'interface web, onglet **Plugins**, avec aperçu sur chaque fond : activation,
   teinte du bord (blanc, trois gris, noir), taille du bord, taille du dégradé
-  (0 à 200 %), forme du bord (ovale, rond, rectangulaire, carré) et
+  (0 à 200 %), forme du bord (ovale, rond, rectangulaire, carré), nom du
+  fichier et une ligne de texte libre (40 caractères au plus) en haut ou en bas,
+  à gauche ou à droite, couleur des textes et
   **Inclure /sleep.bmp**.
 - Traite `/sleep.bmp` et les images BMP de `/.sleep` et `/sleep`.
 - Les originaux sont conservés : un changement de réglage repart des

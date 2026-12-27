@@ -5,7 +5,9 @@ wallpapers: /sleep.bmp and the BMP images in /.sleep and /sleep.
 
 Settings are in the web interface, Plugins tab: enable, edge tint (white,
 three greys, black), edge size, fade length, edge shape (oval, round,
-rectangular, square) and whether to include /sleep.bmp.
+rectangular, square), file name and one line of custom text (40 characters at
+most) in the corner of your choice, and whether to include /sleep.bmp. The
+preview shows the result on each wallpaper found.
 
 1. Settings > Sleep Screen > Custom.
 2. File Transfer, then open the Plugins tab in a browser.
@@ -25,7 +27,9 @@ de veille : /sleep.bmp et les images BMP de /.sleep et /sleep.
 
 Les réglages sont dans l'interface web, onglet Plugins : activation, teinte du
 bord (blanc, trois gris, noir), taille du bord, taille du dégradé, forme du
-bord (ovale, rond, rectangulaire, carré) et prise en compte de /sleep.bmp.
+bord (ovale, rond, rectangulaire, carré), nom du fichier et une ligne de texte
+libre (40 caractères au plus) dans le coin de ton choix, et prise en compte de
+/sleep.bmp. L'aperçu montre le résultat sur chaque fond détecté.
 
 1. Réglages > Écran de veille > Personnalisé.
 2. Transfert de fichiers, puis ouvrir l'onglet Plugins dans un navigateur.
